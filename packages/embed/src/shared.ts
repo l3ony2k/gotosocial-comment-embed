@@ -120,3 +120,71 @@ export function renderError(message: string): string {
 export function renderRetryError(message: string, retryAttr: string): string {
   return `<div class="l3on-error"><span>${escapeHtml(message)}</span> <button type="button" class="l3on-help-btn" ${retryAttr}>重试</button></div>`;
 }
+
+export interface CustomEmoji {
+  shortcode: string;
+  url: string;
+  static_url?: string;
+}
+
+/**
+ * Replace :shortcode: with the instance's custom emoji image.
+ * Takes sanitized HTML (or escaped text) and only touches text nodes outside code / pre,
+ * so shortcodes in code stay as text. `no-view` keeps the blog lightbox away from them.
+ */
+export function emojify(html: string, emojis: CustomEmoji[] | undefined | null): string {
+  if (!html || !emojis?.length) return html;
+  const map = new Map<string, CustomEmoji>();
+  for (const e of emojis) {
+    if (e?.shortcode && sanitizeUrl(e.url)) map.set(e.shortcode, e);
+  }
+  if (!map.size || !/:[\w+-]+:/.test(html)) return html;
+
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!(n.parentElement?.closest('code, pre'))) texts.push(n as Text);
+  }
+
+  const pattern = /:([\w+-]+):/g;
+  for (const text of texts) {
+    const value = text.data;
+    if (!pattern.test(value)) continue;
+    pattern.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (let m = pattern.exec(value); m; m = pattern.exec(value)) {
+      const emoji = map.get(m[1]);
+      if (!emoji) continue;
+      if (m.index > last) frag.append(value.slice(last, m.index));
+      frag.append(emojiNode(emoji));
+      last = m.index + m[0].length;
+    }
+    if (last === 0) continue;
+    if (last < value.length) frag.append(value.slice(last));
+    text.replaceWith(frag);
+  }
+  return template.innerHTML;
+}
+
+function emojiNode(emoji: CustomEmoji): HTMLElement {
+  const img = document.createElement('img');
+  img.className = 'l3on-emoji';
+  img.src = sanitizeUrl(emoji.url);
+  img.alt = `:${emoji.shortcode}:`;
+  img.title = `:${emoji.shortcode}:`;
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  img.setAttribute('no-view', '');
+  const still = sanitizeUrl(emoji.static_url);
+  if (!still || still === img.src) return img;
+  // Animated emoji: show the still frame when the reader asks for reduced motion.
+  const picture = document.createElement('picture');
+  const source = document.createElement('source');
+  source.media = '(prefers-reduced-motion: reduce)';
+  source.srcset = still;
+  picture.append(source, img);
+  return picture;
+}

@@ -8,6 +8,8 @@ import {
   renderRetryError,
   sanitizeHtml,
   sanitizeUrl,
+  emojify,
+  type CustomEmoji,
 } from './shared';
 
 interface FediAttachment {
@@ -29,11 +31,13 @@ interface FediComment {
     display_name: string;
     avatar: string;
     url: string;
+    emojis?: CustomEmoji[];
   };
   replies_count: number;
   reblogs_count: number;
   favourites_count: number;
   media_attachments: FediAttachment[];
+  emojis?: CustomEmoji[];
 }
 
 interface FediResponse {
@@ -144,7 +148,8 @@ function renderComment(comment: CommentNode, depth: number): string {
   const commentUrl = sanitizeUrl(comment.url);
   const avatarUrl = sanitizeUrl(comment.account.avatar) || PLACEHOLDER_AVATAR;
   const authorName = comment.account.display_name || comment.account.username;
-  const cleanContent = sanitizeFediContent(comment.content);
+  const cleanContent = emojify(sanitizeFediContent(comment.content), comment.emojis);
+  const nameHtml = emojify(escapeHtml(authorName), comment.account.emojis);
   const attachmentsHtml = renderAttachments(comment);
 
   const html = `
@@ -153,7 +158,7 @@ function renderComment(comment: CommentNode, depth: number): string {
       <div class="l3on-comment-body">
         <div class="l3on-comment-meta">
           <span class="l3on-comment-author">
-            ${accountUrl ? `<a href="${escapeHtml(accountUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(authorName)}</a>` : escapeHtml(authorName)}
+            ${accountUrl ? `<a href="${escapeHtml(accountUrl)}" target="_blank" rel="noopener noreferrer">${nameHtml}</a>` : nameHtml}
           </span>
           <span class="l3on-comment-handle">@${escapeHtml(comment.account.acct)}</span>
           ${badge}
